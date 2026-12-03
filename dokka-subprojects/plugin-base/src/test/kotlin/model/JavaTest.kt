@@ -271,7 +271,7 @@ class JavaTest : BaseAbstractTest() {
             |package java;
             |import java.util.List;
             |import java.util.Map;
-            |public class DeepService implements Repository<Map<String, List<? extends Number>>> {}
+            |public class DeepService extends BaseService<String, List<Integer>> implements Repository<Map<String, List<? extends Number>>> {}
             """.trimIndent(), configuration
         ) {
             documentablesTransformationStage = { module ->
@@ -299,10 +299,24 @@ class JavaTest : BaseAbstractTest() {
                 }
 
                 with((module / "java" / "DeepService").cast<DClass>()) {
-                    val repository = supertypes.values.flatten().single()
-                    assertEquals("Repository", repository.typeConstructor.dri.classNames)
+                    val allSupertypes = supertypes.values.flatten()
+                    assertEquals(2, allSupertypes.size)
+                    val supertypesByName = allSupertypes.associateBy { it.typeConstructor.dri.classNames }
+
+                    val baseService = supertypesByName.getValue("BaseService")
+                    assertEquals(JavaClassKindTypes.CLASS, baseService.kind)
+                    assertEquals(2, baseService.typeConstructor.projections.size)
+                    val (first, second) = baseService.typeConstructor.projections.map { it.invariantGeneric() }
+                    assertEquals("String", first.dri.classNames)
+                    assertEquals(emptyList(), first.projections)
+                    assertEquals("List", second.dri.classNames)
+                    assertEquals("Integer", second.projections.single().invariantGeneric().dri.classNames)
+
+                    val repository = supertypesByName.getValue("Repository")
+                    assertEquals(JavaClassKindTypes.INTERFACE, repository.kind)
                     val map = repository.typeConstructor.projections.single().invariantGeneric()
                     assertEquals("Map", map.dri.classNames)
+                    assertEquals(2, map.projections.size)
                     val (key, value) = map.projections.map { it.invariantGeneric() }
                     assertEquals("String", key.dri.classNames)
                     assertEquals("List", value.dri.classNames)
