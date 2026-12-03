@@ -253,6 +253,67 @@ class JavaTest : BaseAbstractTest() {
     }
 
     @Test
+    @OnlyJavaPsi("https://github.com/Kotlin/dokka/issues/4503")
+    fun `supertypes with nested generics #4578`() {
+        testInline(
+            """
+            |/src/java/Repository.java
+            |package java;
+            |public interface Repository<T> {}
+            |/src/java/BaseService.java
+            |package java;
+            |public class BaseService<K, V> {}
+            |/src/java/UserDataService.java
+            |package java;
+            |import java.util.List;
+            |public class UserDataService extends BaseService<String, Integer> implements Repository<List<String>> {}
+            |/src/java/DeepService.java
+            |package java;
+            |import java.util.List;
+            |import java.util.Map;
+            |public class DeepService implements Repository<Map<String, List<? extends Number>>> {}
+            """.trimIndent(), configuration
+        ) {
+            documentablesTransformationStage = { module ->
+                fun Projection.invariantGeneric(): GenericTypeConstructor =
+                    assertIsInstance<Invariance<*>>().inner.assertIsInstance<GenericTypeConstructor>()
+
+                with((module / "java" / "UserDataService").cast<DClass>()) {
+                    val supertypesByName = supertypes.values.flatten().associateBy { it.typeConstructor.dri.classNames }
+
+                    val baseService = supertypesByName.getValue("BaseService")
+                    assertEquals(JavaClassKindTypes.CLASS, baseService.kind)
+                    assertEquals(
+                        listOf("String", "Integer"),
+                        baseService.typeConstructor.projections.map { it.invariantGeneric().dri.classNames }
+                    )
+                    baseService.typeConstructor.projections.forEach {
+                        assertEquals(emptyList(), it.invariantGeneric().projections)
+                    }
+
+                    val repository = supertypesByName.getValue("Repository")
+                    assertEquals(JavaClassKindTypes.INTERFACE, repository.kind)
+                    val list = repository.typeConstructor.projections.single().invariantGeneric()
+                    assertEquals("List", list.dri.classNames)
+                    assertEquals("String", list.projections.single().invariantGeneric().dri.classNames)
+                }
+
+                with((module / "java" / "DeepService").cast<DClass>()) {
+                    val repository = supertypes.values.flatten().single()
+                    assertEquals("Repository", repository.typeConstructor.dri.classNames)
+                    val map = repository.typeConstructor.projections.single().invariantGeneric()
+                    assertEquals("Map", map.dri.classNames)
+                    val (key, value) = map.projections.map { it.invariantGeneric() }
+                    assertEquals("String", key.dri.classNames)
+                    assertEquals("List", value.dri.classNames)
+                    val number = value.projections.single().assertIsInstance<Covariance<*>>().inner
+                    assertEquals("Number", number.assertIsInstance<GenericTypeConstructor>().dri.classNames)
+                }
+            }
+        }
+    }
+
+    @Test
     fun arrayType() {
         testInline(
             """
